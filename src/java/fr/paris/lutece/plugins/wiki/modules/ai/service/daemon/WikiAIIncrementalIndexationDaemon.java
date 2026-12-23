@@ -41,6 +41,7 @@ import fr.paris.lutece.plugins.wiki.business.item.impl.Space;
 import fr.paris.lutece.plugins.wiki.modules.ai.business.WikiAIIndexerAction;
 import fr.paris.lutece.plugins.wiki.modules.ai.business.WikiAIIndexerActionHome;
 import fr.paris.lutece.plugins.wiki.modules.ai.service.WikiAIPlugin;
+import fr.paris.lutece.plugins.wiki.modules.ai.service.rag.ElasticsearchService;
 import fr.paris.lutece.plugins.wiki.modules.ai.service.rag.EmbeddingService;
 import fr.paris.lutece.portal.service.daemon.Daemon;
 import fr.paris.lutece.portal.service.util.AppLogService;
@@ -58,6 +59,7 @@ public class WikiAIIncrementalIndexationDaemon extends Daemon
     private static final String LOG_TASK_MODIFY = " - Task: MODIFY - Document: ";
     private static final String LOG_TASK_DELETE = " - Task: DELETE - Document: ";
     private static final String LOG_ERROR = "Error processing action #";
+    private static final String LOG_SKIPPED = "Indexation skipped: ";
     private static final String LOG_ERROR_PARAMETERIZED = "Error processing action #{}: {}";
     private static final String LOG_COMPLETED = "WikiAIIncrementalIndexationDaemon: Completed. Processed ";
     private static final String LOG_ACTIONS = " actions.";
@@ -74,6 +76,12 @@ public class WikiAIIncrementalIndexationDaemon extends Daemon
         sbLogs.append( LOG_START ).append( NEWLINE );
 
         List<WikiAIIndexerAction> actions = WikiAIIndexerActionHome.getList( WikiAIPlugin.getPlugin( ) );
+
+        if ( !actions.isEmpty( ) && !isIndexWritable( sbLogs ) )
+        {
+            setLastRunLogs( sbLogs.toString( ) );
+            return;
+        }
 
         int nProcessed = 0;
 
@@ -117,6 +125,28 @@ public class WikiAIIncrementalIndexationDaemon extends Daemon
 
         sbLogs.append( LOG_COMPLETED ).append( nProcessed ).append( LOG_ACTIONS ).append( NEWLINE );
         setLastRunLogs( sbLogs.toString( ) );
+    }
+
+    /**
+     * Checks that Elasticsearch accepts writes, so that no embedding is requested for a page that cannot be stored. The actions stay queued.
+     *
+     * @param sbLogs
+     *            the logs of the run
+     * @return true if the index accepts writes
+     */
+    private boolean isIndexWritable( StringBuilder sbLogs )
+    {
+        try
+        {
+            CDI.current( ).select( ElasticsearchService.class ).get( ).checkWritable( );
+            return true;
+        }
+        catch( IllegalStateException e )
+        {
+            sbLogs.append( LOG_SKIPPED ).append( e.getMessage( ) ).append( NEWLINE );
+            AppLogService.error( LOG_SKIPPED + e.getMessage( ), e );
+            return false;
+        }
     }
 
     /**

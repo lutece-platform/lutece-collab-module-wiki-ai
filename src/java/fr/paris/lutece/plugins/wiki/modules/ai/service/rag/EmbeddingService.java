@@ -46,14 +46,12 @@ import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.CountResponse;
 import co.elastic.clients.elasticsearch.core.DeleteByQueryResponse;
 import dev.langchain4j.data.document.DefaultDocument;
-import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.DocumentSplitter;
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.document.splitter.DocumentSplitters;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
-import dev.langchain4j.model.output.Response;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import fr.paris.lutece.plugins.wiki.business.item.AbstractWikiItem;
 import fr.paris.lutece.plugins.wiki.business.item.WikiItemType;
@@ -303,16 +301,9 @@ public class EmbeddingService
                 return;
             }
 
-            EmbeddingStore<TextSegment> embeddingStore = _elasticsearchService.createEmbeddingStore( );
-
-            String cleanedDescription = cleanMarkdownContent( revision.getDescription( ) );
-            String cleanedContent = cleanMarkdownContent( revision.getContent( ) );
-            String fullContent = revision.getTitle( ) + SPACE + cleanedDescription + SPACE + cleanedContent;
-
-            removeAllBookChunks( book.getId( ) );
-
             if ( !book.isPublished( ) )
             {
+                removeChunks( Book.RESOURCE_TYPE, FIELD_BOOK_ID, book.getId( ) );
                 return;
             }
 
@@ -342,33 +333,8 @@ public class EmbeddingService
                 baseMetadata.put( FIELD_DATE_MODIFIED, revision.getDateCreation( ).toString( ) );
             }
 
-            Document document = new DefaultDocument( fullContent, Metadata.from( baseMetadata ) );
-            DocumentSplitter splitter = DocumentSplitters.recursive( CHUNK_SIZE, CHUNK_OVERLAP );
-            List<TextSegment> segments = splitter.split( document );
-
-            List<String> ids = new ArrayList<>( );
-            List<TextSegment> segmentsWithMetadata = new ArrayList<>( );
-
-            for ( int i = 0; i < segments.size( ); i++ )
-            {
-                TextSegment segment = segments.get( i );
-                Map<String, String> metadata = new HashMap<>( baseMetadata );
-                metadata.put( FIELD_ID, buildDocumentId( Book.RESOURCE_TYPE, book.getId( ) ) + "_" + i );
-                metadata.put( FIELD_CHUNK_INDEX, String.valueOf( i ) );
-
-                TextSegment segmentWithMeta = TextSegment.from( segment.text( ), Metadata.from( metadata ) );
-                segmentsWithMetadata.add( segmentWithMeta );
-                ids.add( buildDocumentId( Book.RESOURCE_TYPE, book.getId( ) ) + "_" + i );
-            }
-
-            if ( !segmentsWithMetadata.isEmpty( ) )
-            {
-                Response<List<Embedding>> embeddingsResponse = _embeddingModel.embedAll( segmentsWithMetadata );
-                List<Embedding> embeddings = embeddingsResponse.content( );
-                embeddingStore.addAll( ids, embeddings, segmentsWithMetadata );
-
-                AppLogService.info( "Indexed book {} ({} chunks)", book.getCode( ), segments.size( ) );
-            }
+            int nChunks = replaceChunks( Book.RESOURCE_TYPE, FIELD_BOOK_ID, book.getId( ), buildContent( revision ), baseMetadata );
+            AppLogService.info( "Indexed book {} ({} chunks)", book.getCode( ), nChunks );
         }
         catch( Exception e )
         {
@@ -376,6 +342,12 @@ public class EmbeddingService
         }
     }
 
+    /**
+     * Indexes a single space item
+     *
+     * @param space
+     *            The space
+     */
     private void indexSpaceItem( Space space )
     {
         try
@@ -386,16 +358,9 @@ public class EmbeddingService
                 return;
             }
 
-            EmbeddingStore<TextSegment> embeddingStore = _elasticsearchService.createEmbeddingStore( );
-
-            String cleanedDescription = cleanMarkdownContent( revision.getDescription( ) );
-            String cleanedContent = cleanMarkdownContent( revision.getContent( ) );
-            String fullContent = revision.getTitle( ) + SPACE + cleanedDescription + SPACE + cleanedContent;
-
-            removeAllSpaceChunks( space.getId( ) );
-
             if ( !space.isPublished( ) )
             {
+                removeChunks( Space.RESOURCE_TYPE, FIELD_SPACE_ID, space.getId( ) );
                 return;
             }
 
@@ -413,33 +378,8 @@ public class EmbeddingService
                 baseMetadata.put( FIELD_DATE_MODIFIED, revision.getDateCreation( ).toString( ) );
             }
 
-            Document document = new DefaultDocument( fullContent, Metadata.from( baseMetadata ) );
-            DocumentSplitter splitter = DocumentSplitters.recursive( CHUNK_SIZE, CHUNK_OVERLAP );
-            List<TextSegment> segments = splitter.split( document );
-
-            List<String> ids = new ArrayList<>( );
-            List<TextSegment> segmentsWithMetadata = new ArrayList<>( );
-
-            for ( int i = 0; i < segments.size( ); i++ )
-            {
-                TextSegment segment = segments.get( i );
-                Map<String, String> metadata = new HashMap<>( baseMetadata );
-                metadata.put( FIELD_ID, buildDocumentId( Space.RESOURCE_TYPE, space.getId( ) ) + "_" + i );
-                metadata.put( FIELD_CHUNK_INDEX, String.valueOf( i ) );
-
-                TextSegment segmentWithMeta = TextSegment.from( segment.text( ), Metadata.from( metadata ) );
-                segmentsWithMetadata.add( segmentWithMeta );
-                ids.add( buildDocumentId( Space.RESOURCE_TYPE, space.getId( ) ) + "_" + i );
-            }
-
-            if ( !segmentsWithMetadata.isEmpty( ) )
-            {
-                Response<List<Embedding>> embeddingsResponse = _embeddingModel.embedAll( segmentsWithMetadata );
-                List<Embedding> embeddings = embeddingsResponse.content( );
-                embeddingStore.addAll( ids, embeddings, segmentsWithMetadata );
-
-                AppLogService.info( LOG_INDEXED_SPACE, space.getCode( ), segments.size( ) );
-            }
+            int nChunks = replaceChunks( Space.RESOURCE_TYPE, FIELD_SPACE_ID, space.getId( ), buildContent( revision ), baseMetadata );
+            AppLogService.info( LOG_INDEXED_SPACE, space.getCode( ), nChunks );
         }
         catch( Exception e )
         {
@@ -463,16 +403,9 @@ public class EmbeddingService
                 return;
             }
 
-            EmbeddingStore<TextSegment> embeddingStore = _elasticsearchService.createEmbeddingStore( );
-
-            String cleanedDescription = cleanMarkdownContent( revision.getDescription( ) );
-            String cleanedContent = cleanMarkdownContent( revision.getContent( ) );
-            String fullContent = revision.getTitle( ) + SPACE + cleanedDescription + SPACE + cleanedContent;
-
-            removeAllPageChunks( page.getId( ) );
-
             if ( !page.isPublished( ) || !isHierarchyPublished( page ) )
             {
+                removeChunks( Page.RESOURCE_TYPE, FIELD_PAGE_ID, page.getId( ) );
                 return;
             }
 
@@ -490,33 +423,8 @@ public class EmbeddingService
                 baseMetadata.put( FIELD_DATE_MODIFIED, revision.getDateCreation( ).toString( ) );
             }
 
-            Document document = new DefaultDocument( fullContent, Metadata.from( baseMetadata ) );
-            DocumentSplitter splitter = DocumentSplitters.recursive( CHUNK_SIZE, CHUNK_OVERLAP );
-            List<TextSegment> segments = splitter.split( document );
-
-            List<String> ids = new ArrayList<>( );
-            List<TextSegment> segmentsWithMetadata = new ArrayList<>( );
-
-            for ( int i = 0; i < segments.size( ); i++ )
-            {
-                TextSegment segment = segments.get( i );
-                Map<String, String> metadata = new HashMap<>( baseMetadata );
-                metadata.put( FIELD_ID, buildDocumentId( Page.RESOURCE_TYPE, page.getId( ) ) + "_" + i );
-                metadata.put( FIELD_CHUNK_INDEX, String.valueOf( i ) );
-
-                TextSegment segmentWithMeta = TextSegment.from( segment.text( ), Metadata.from( metadata ) );
-                segmentsWithMetadata.add( segmentWithMeta );
-                ids.add( buildDocumentId( Page.RESOURCE_TYPE, page.getId( ) ) + "_" + i );
-            }
-
-            if ( !segmentsWithMetadata.isEmpty( ) )
-            {
-                Response<List<Embedding>> embeddingsResponse = _embeddingModel.embedAll( segmentsWithMetadata );
-                List<Embedding> embeddings = embeddingsResponse.content( );
-                embeddingStore.addAll( ids, embeddings, segmentsWithMetadata );
-
-                AppLogService.info( "Indexed page {} ({} chunks)", page.getCode( ), segments.size( ) );
-            }
+            int nChunks = replaceChunks( Page.RESOURCE_TYPE, FIELD_PAGE_ID, page.getId( ), buildContent( revision ), baseMetadata );
+            AppLogService.info( "Indexed page {} ({} chunks)", page.getCode( ), nChunks );
         }
         catch( Exception e )
         {
@@ -666,42 +574,62 @@ public class EmbeddingService
     }
 
     /**
-     * Removes all chunks for a book from the index
+     * Replaces the chunks of an item in the index. The embeddings are computed before the former chunks are removed, so a failing model leaves the item
+     * searchable.
      *
-     * @param bookId
-     *            The book ID
+     * @param resourceType
+     *            The type of the item
+     * @param idField
+     *            The metadata field holding the item ID
+     * @param itemId
+     *            The item ID
+     * @param content
+     *            The text to index
+     * @param baseMetadata
+     *            The metadata shared by all the chunks
+     * @return The number of chunks indexed
      */
-    private void removeAllBookChunks( int bookId )
+    private int replaceChunks( String resourceType, String idField, int itemId, String content, Map<String, String> baseMetadata )
     {
-        long deletedCount = deleteByQuery( Query.of( q -> q.bool( b -> b.must( m -> m.term( t -> t.field( "metadata.type.keyword" ).value( Book.RESOURCE_TYPE ) ) )
-                .must( m -> m.term( t -> t.field( "metadata.book_id.keyword" ).value( String.valueOf( bookId ) ) ) ) ) ) );
-        AppLogService.debug( "Removed {} chunks for book {}", deletedCount, bookId );
+        DocumentSplitter splitter = DocumentSplitters.recursive( CHUNK_SIZE, CHUNK_OVERLAP );
+        List<TextSegment> segments = splitter.split( new DefaultDocument( content, Metadata.from( baseMetadata ) ) );
+
+        List<String> ids = new ArrayList<>( );
+        List<TextSegment> segmentsWithMetadata = new ArrayList<>( );
+
+        for ( int i = 0; i < segments.size( ); i++ )
+        {
+            String chunkId = buildDocumentId( resourceType, itemId ) + ID_SEPARATOR + i;
+            Map<String, String> metadata = new HashMap<>( baseMetadata );
+            metadata.put( FIELD_ID, chunkId );
+            metadata.put( FIELD_CHUNK_INDEX, String.valueOf( i ) );
+
+            segmentsWithMetadata.add( TextSegment.from( segments.get( i ).text( ), Metadata.from( metadata ) ) );
+            ids.add( chunkId );
+        }
+
+        List<Embedding> embeddings = _embeddingModel.embedAll( segmentsWithMetadata ).content( );
+        removeChunks( resourceType, idField, itemId );
+        _elasticsearchService.createEmbeddingStore( ).addAll( ids, embeddings, segmentsWithMetadata );
+
+        return segments.size( );
     }
 
     /**
-     * Removes all chunks for a page from the index
+     * Removes the chunks of an item from the index, not those of its descendants.
      *
-     * @param pageId
-     *            The page ID
+     * @param resourceType
+     *            The type of the item
+     * @param idField
+     *            The metadata field holding the item ID
+     * @param itemId
+     *            The item ID
      */
-    private void removeAllPageChunks( int pageId )
+    private void removeChunks( String resourceType, String idField, int itemId )
     {
-        long deletedCount = deleteByQuery( Query.of( q -> q.bool( b -> b.must( m -> m.term( t -> t.field( "metadata.type.keyword" ).value( Page.RESOURCE_TYPE ) ) )
-                .must( m -> m.term( t -> t.field( "metadata.page_id.keyword" ).value( String.valueOf( pageId ) ) ) ) ) ) );
-        AppLogService.debug( "Removed {} chunks for page {}", deletedCount, pageId );
-    }
-
-    /**
-     * Removes all chunks for a space from the index
-     *
-     * @param spaceId
-     *            The space ID
-     */
-    private void removeAllSpaceChunks( int spaceId )
-    {
-        long deletedCount = deleteByQuery( Query.of( q -> q.bool( b -> b.must( m -> m.term( t -> t.field( "metadata.type.keyword" ).value( Space.RESOURCE_TYPE ) ) )
-                .must( m -> m.term( t -> t.field( "metadata.space_id.keyword" ).value( String.valueOf( spaceId ) ) ) ) ) ) );
-        AppLogService.debug( "Removed {} chunks for space {}", deletedCount, spaceId );
+        long deletedCount = deleteByQuery( Query.of( q -> q.bool( b -> b.must( m -> m.term( t -> t.field( "metadata.type.keyword" ).value( resourceType ) ) )
+                .must( m -> m.term( t -> t.field( "metadata." + idField + ".keyword" ).value( String.valueOf( itemId ) ) ) ) ) ) );
+        AppLogService.debug( "Removed {} chunks for {} {}", deletedCount, resourceType, itemId );
     }
 
     /**
@@ -808,6 +736,7 @@ public class EmbeddingService
 
             Space space = (Space) item;
 
+            _elasticsearchService.checkWritable( );
             _indexingStatus.getSbLogs( ).append( "Removing existing documents for space..." ).append( NEWLINE );
             removeSpace( space.getId( ) );
 
@@ -930,6 +859,7 @@ public class EmbeddingService
             _indexingStatus.getSbLogs( ).append( LOG_STARTING_REINDEX ).append( NEWLINE );
             AppLogService.info( LOG_STARTING_REINDEX );
 
+            _elasticsearchService.checkWritable( );
             clearIndex( );
             _indexingStatus.getSbLogs( ).append( LOG_INDEX_CLEARED_SUCCESS ).append( NEWLINE );
 
@@ -1011,6 +941,18 @@ public class EmbeddingService
     private String buildDocumentId( String resourceType, int itemId )
     {
         return resourceType + ID_SEPARATOR + itemId;
+    }
+
+    /**
+     * Builds the text to index from a revision: its title, description and content, cleaned.
+     *
+     * @param revision
+     *            The revision
+     * @return The text to index
+     */
+    private String buildContent( Revision revision )
+    {
+        return revision.getTitle( ) + SPACE + cleanMarkdownContent( revision.getDescription( ) ) + SPACE + cleanMarkdownContent( revision.getContent( ) );
     }
 
     /**

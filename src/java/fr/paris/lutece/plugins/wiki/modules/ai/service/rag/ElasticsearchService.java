@@ -34,6 +34,7 @@
 package fr.paris.lutece.plugins.wiki.modules.ai.service.rag;
 
 import java.io.IOException;
+import java.util.List;
 
 import org.apache.http.HttpHost;
 import org.apache.http.auth.AuthScope;
@@ -83,6 +84,7 @@ public class ElasticsearchService implements ShutdownService
     private static final String LOG_ERROR_CLOSING = "Error closing Elasticsearch clients: {}";
     private static final String ERROR_CREATING_INDEX = "Error creating Elasticsearch index: {}";
     private static final String ERROR_FAILED_CREATE_INDEX = "Failed to create Elasticsearch index";
+    private static final String ERROR_NOT_WRITABLE = "Elasticsearch does not accept writes: ";
 
     private static final int NUM_CANDIDATES = 100;
     private static final int HNSW_M = 16;
@@ -90,6 +92,7 @@ public class ElasticsearchService implements ShutdownService
     private static final DenseVectorIndexOptionsType HNSW_TYPE = DenseVectorIndexOptionsType.Hnsw;
     private static final String MAPPING_PROPERTY_TEXT = "text";
     private static final String MAPPING_PROPERTY_VECTOR = "vector";
+    private static final List<String> WRITE_CHECK_IDS = List.of( "write_check" );
 
     private String _strProtocol;
     private String _strHost;
@@ -172,6 +175,24 @@ public class ElasticsearchService implements ShutdownService
         ElasticsearchConfigurationKnn configuration = ElasticsearchConfigurationKnn.builder( ).numCandidates( NUM_CANDIDATES ).build( );
 
         return new ElasticsearchEmbeddingStore( configuration, _restClient, _indexName );
+    }
+
+    /**
+     * Checks that the index accepts writes, creating it when it is missing: deletes a document that does not exist, through the same bulk request as an
+     * indexation. Throws on failure, including when a class of the client cannot be loaded.
+     */
+    public void checkWritable( )
+    {
+        try
+        {
+            ensureClientAlive( );
+            createIndexIfNotExists( );
+            createEmbeddingStore( ).removeAll( WRITE_CHECK_IDS );
+        }
+        catch( RuntimeException | LinkageError e )
+        {
+            throw new IllegalStateException( ERROR_NOT_WRITABLE + e.getMessage( ), e );
+        }
     }
 
     /**
